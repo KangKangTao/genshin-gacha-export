@@ -1,18 +1,38 @@
-import json
-import os
 import gacha_metadata
 import uigf_converter
 from utils import logger, gen_path
 from gacha_metadata import (
-    gacha_query_type_ids,
-    gacha_query_type_names,
-    gacha_query_type_dict,
     gacha_type_dict,
+    get_gacha_type_name,
+    standard_gacha_query_type_ids,
 )
 
 
 gachaInfo = []
 gachaLog = []
+
+
+def _safe_worksheet_name(name):
+    name = str(name)
+    for char in "[]:*?/\\":
+        name = name.replace(char, "_")
+    return name[:31]
+
+
+def _raw_row(gacha, uigf_gacha_type=None):
+    return [
+        gacha.get("count", ""),
+        gacha.get("gacha_type", ""),
+        gacha.get("id", ""),
+        gacha.get("item_id", ""),
+        gacha.get("item_type", ""),
+        gacha.get("lang", ""),
+        gacha.get("name", ""),
+        gacha.get("rank_type", ""),
+        gacha.get("time", ""),
+        gacha.get("uid", ""),
+        uigf_gacha_type if uigf_gacha_type is not None else gacha.get("uigf_gacha_type", ""),
+    ]
 
 
 def write_logs(uid, gacha_log):
@@ -21,11 +41,11 @@ def write_logs(uid, gacha_log):
 
     t = time.strftime("%Y%m%d%H%M%S", time.localtime())
     workbook_path = gen_path / f"gachaExport-{uid}-{t}.xlsx"
-    logger.debug(f"创建工作簿: f{workbook_path}")
+    logger.debug(f"创建工作簿: {workbook_path}")
     workbook = xlsxwriter.Workbook(workbook_path)
     for key in gacha_log:
-        gachaDictList = gacha_log[key][::-1]
-        gachaTypeName = gacha_query_type_dict[key]
+        gachaDictList = (gacha_log[key] or [])[::-1]
+        gachaTypeName = _safe_worksheet_name(get_gacha_type_name(key))
         logger.debug("开始写入 {} {}", gachaTypeName, len(gachaDictList))
         worksheet = workbook.add_worksheet(gachaTypeName)
         content_css = workbook.add_format({"align": "left", "font_name": "微软雅黑", "border_color": "#c4c2bf", "bg_color": "#ebebeb", "border": 1})
@@ -45,9 +65,9 @@ def write_logs(uid, gacha_log):
             name = gacha["name"]
             item_type = gacha["item_type"]
             rank_type = gacha["rank_type"]
-            gacha_type = gacha["gacha_type"]
-            uid = gacha["uid"]
-            gacha_type_name = gacha_type_dict.get(gacha_type, "")
+            gacha_type = str(gacha["gacha_type"])
+            # 记录级 uid 可能为空，不要覆盖函数参数 uid（后面 UIGF 导出需要账号 UID）。
+            gacha_type_name = gacha_type_dict.get(gacha_type, "") or get_gacha_type_name(gacha_type)
             counter = counter + 1
             pity_counter = pity_counter + 1
             excel_data = [time_str, name, item_type, rank_type, gacha_type_name, counter, pity_counter]
@@ -63,34 +83,62 @@ def write_logs(uid, gacha_log):
         first_col = 0  # 第一列
         last_row = len(gachaDictList)  # 最后一行
         last_col = len(excel_header) - 1  # 最后一列，zero indexed 所以要减 1
-        worksheet.conditional_format(first_row, first_col, last_row, last_col, {"type": "formula", "criteria": "=$D2=5", "format": star_5})
-        worksheet.conditional_format(first_row, first_col, last_row, last_col, {"type": "formula", "criteria": "=$D2=4", "format": star_4})
-        worksheet.conditional_format(first_row, first_col, last_row, last_col, {"type": "formula", "criteria": "=$D2=3", "format": star_3})
+        if gachaDictList:
+            worksheet.conditional_format(first_row, first_col, last_row, last_col, {"type": "formula", "criteria": "=$D2=5", "format": star_5})
+            worksheet.conditional_format(first_row, first_col, last_row, last_col, {"type": "formula", "criteria": "=$D2=4", "format": star_4})
+            worksheet.conditional_format(first_row, first_col, last_row, last_col, {"type": "formula", "criteria": "=$D2=3", "format": star_3})
 
     worksheet = workbook.add_worksheet("原始数据")
-    raw_data_header = ["count", "gacha_type", "id", "item_id", "item_type", "lang", "name", "rank_type", "time", "uid", "uigf_gacha_type"]
+    raw_data_header = [
+        "count", "gacha_type", "id", "item_id", "item_type", "lang", "name",
+        "rank_type", "time", "uid", "uigf_gacha_type",
+        "schedule_id", "op_gacha_type", "region", "is_up",
+    ]
     worksheet.write_row(0, 0, raw_data_header)
 
     uigf_data = uigf_converter.convert(uid, gacha_log)
-    all_gachaDictList = uigf_data["list"]
     all_counter = 0
+    if "list" in uigf_data:
+        for gacha in uigf_data["list"]:
+            worksheet.write_row(all_counter + 1, 0, _raw_row(gacha) + ["", "", "", ""])
+            all_counter += 1
+    else:
+        # UIGF v4：传统祈愿在 hk4e，颂愿在 hk4e_ugc，两边的字段名并不完全相同。
+        for account in uigf_data.get("hk4e", []):
+            for gacha in account.get("list", []):
+                worksheet.write_row(all_counter + 1, 0, _raw_row(gacha) + ["", "", "", ""])
+                all_counter += 1
 
-    for gacha in all_gachaDictList:
-        count = gacha.get("count", "")
-        gacha_type = gacha.get("gacha_type", "")
-        id = gacha.get("id", "")
-        item_id = gacha.get("item_id", "")
-        item_type = gacha.get("item_type", "")
-        lang = gacha.get("lang", "")
-        name = gacha.get("name", "")
-        rank_type = gacha.get("rank_type", "")
-        time_str = gacha.get("time", "")
-        uid = gacha.get("uid", "")
-        uigf_gacha_type = gacha.get("uigf_gacha_type", "")
-
-        excel_data = [count, gacha_type, id, item_id, item_type, lang, name, rank_type, time_str, uid, uigf_gacha_type]
-        worksheet.write_row(all_counter + 1, 0, excel_data)
-        all_counter += 1
+        # hk4e_ugc 不含 lang/count/region 等内部字段，从原始颂愿记录补回表格列。
+        beyond_source = {}
+        for bucket, logs in gacha_log.items():
+            if bucket in standard_gacha_query_type_ids:
+                continue
+            for gacha in logs or []:
+                beyond_source[str(gacha.get("id", ""))] = gacha
+        for account in uigf_data.get("hk4e_ugc", []):
+            for gacha in account.get("list", []):
+                source = beyond_source.get(str(gacha.get("id", "")), {})
+                op_gacha_type = gacha.get("op_gacha_type", "")
+                excel_data = [
+                    source.get("count", "1"),
+                    op_gacha_type,
+                    gacha.get("id", ""),
+                    gacha.get("item_id", ""),
+                    gacha.get("item_type", ""),
+                    source.get("lang", account.get("lang", "zh-cn")),
+                    gacha.get("item_name", ""),
+                    gacha.get("rank_type", ""),
+                    gacha.get("time", ""),
+                    source.get("uid") or account.get("uid", ""),
+                    "",
+                    gacha.get("schedule_id", ""),
+                    op_gacha_type,
+                    source.get("region", ""),
+                    source.get("is_up", ""),
+                ]
+                worksheet.write_row(all_counter + 1, 0, excel_data)
+                all_counter += 1
 
     workbook.close()
     logger.debug("工作簿写入完成")

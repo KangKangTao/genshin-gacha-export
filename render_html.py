@@ -21,9 +21,20 @@ def get_banner(gacha_type, detail):
         <span>5星历史记录: </span>
         {r5history}"""
 
+    r2row = ""
+    if detail[gacha_type].get("2", 0) > 0:
+        r2row = f"""
+            <tr>
+              <td>2星</td>
+              <td style="cursor:help" title="{detail[gacha_type]["items2str"]}">{detail[gacha_type]["2"]}</td>
+              <td>{detail[gacha_type]["base_percent2"]}</td>
+              <td>&nbsp;</td>
+              <td>&nbsp;</td>
+            </tr>"""
+
     return f"""
     <div class="col-md-12 col-lg-6 col-xl-6" style="border: 0 2rem;">
-      <h2>{gachaQueryTypeDict[gacha_type]}<a style="font-size:10px">{detail[gacha_type]["start_time"]}</a></h2>
+      <h2>{gacha_metadata.get_gacha_type_name(gacha_type)}<a style="font-size:10px">{detail[gacha_type]["start_time"]}</a></h2>
       <div class="table-responsive">
         <table style="display: inline-table; min-width: max-content;">
           <thead>
@@ -56,7 +67,7 @@ def get_banner(gacha_type, detail):
               <td>{detail[gacha_type]["base_percent3"]}</td>
               <td>&nbsp;</td>
               <td>&nbsp;</td>
-            </tr>
+            </tr>{r2row}
             <tr>
               <td>总计</td>
               <td style="cursor:help" title="{detail[gacha_type]["itemsstr"]}">{detail[gacha_type]["total"]}</td>
@@ -80,30 +91,38 @@ def render_html(uid, gachaLog):
         else:
             return f"{round(a/b*100, 2)}%"
 
+    gachaLog = {key: (value or []) for key, value in (gachaLog or {}).items()}
+    for key in gachaQueryTypeIds:
+        gachaLog.setdefault(key, [])
     detail = {}
     for key in gachaLog:
         gachaDictList = gachaLog[key][::-1]
-        logger.debug("处理卡池: {} {} 数量: {}", key, gachaQueryTypeDict.get(key, key), len(gachaDictList))
+        logger.debug("处理卡池: {} {} 数量: {}", key, gacha_metadata.get_gacha_type_name(key), len(gachaDictList))
         detail[key] = {
             "5": 0,
             "4": 0,
             "3": 0,
+            "2": 0,
             "total": len(gachaDictList),
             "pity5": 0,
             "pity4": 0,
             "items5": {},
             "items4": {},
             "items3": {},
+            "items2": {},
+            "other_items": {},
             "items": {"w3": 0, "w4": 0, "w5": 0, "c4": 0, "c5": 0},
             "itemsstr": "",
             "items5str": "",
             "items4str": "",
             "items3str": "",
+            "items2str": "",
             "rank5logs": [],
             "start_time": "",
             "base_percent5": "",
             "base_percent4": "",
             "base_percent3": "",
+            "base_percent2": "",
             "total_percent5": "",
             "total_percent4": "",
         }
@@ -129,6 +148,8 @@ def render_html(uid, gachaLog):
                 detail[key]["items4"][name] = 0
             if rank_type == "3":
                 detail[key]["items3"][name] = 0
+            if rank_type == "2":
+                detail[key]["items2"][name] = 0
         for log in gachaDictList:
             rank_type = log["rank_type"]
             name = log["name"]
@@ -158,22 +179,37 @@ def render_html(uid, gachaLog):
                 detail[key]["pity4"] += 1
                 if item_type == "武器":
                     detail[key]["items"]["w3"] += 1
+            if rank_type == "2":
+                # 颂愿有 2 星装扮形录；它仍占用一次祈愿，必须参与保底计数。
+                detail[key]["2"] += 1
+                detail[key]["items2"][name] += 1
+                detail[key]["pity5"] += 1
+                detail[key]["pity4"] += 1
+            if item_type not in ("武器", "角色"):
+                other_items = detail[key]["other_items"]
+                other_items[item_type] = other_items.get(item_type, 0) + 1
         key_map = {"w3": "3星武器", "w4": "4星武器", "w5": "5星武器", "c4": "4星角色", "c5": "5星角色"}
         for k in detail[key]["items"]:
             keyName = key_map[k]
-            detail[key]["itemsstr"] += keyName + "x" + str(detail[key]["items"][k]) + "\n"
+            if detail[key]["items"][k] > 0 or not detail[key]["other_items"]:
+                detail[key]["itemsstr"] += keyName + "x" + str(detail[key]["items"][k]) + "\n"
+        for k, v in detail[key]["other_items"].items():
+            detail[key]["itemsstr"] += k + "x" + str(v) + "\n"
         for k in detail[key]["items5"]:
             detail[key]["items5str"] += k + "x" + str(detail[key]["items5"][k]) + "\n"
         for k in detail[key]["items4"]:
             detail[key]["items4str"] += k + "x" + str(detail[key]["items4"][k]) + "\n"
         for k in detail[key]["items3"]:
             detail[key]["items3str"] += k + "x" + str(detail[key]["items3"][k]) + "\n"
+        for k in detail[key]["items2"]:
+            detail[key]["items2str"] += k + "x" + str(detail[key]["items2"][k]) + "\n"
 
         detail[key]["totalForRank5"] = detail[key]["total"] - detail[key]["pity5"]
         detail[key]["totalForRank4"] = detail[key]["total"] - detail[key]["pity4"]
         detail[key]["base_percent5"] = percent(detail[key]["5"], detail[key]["total"])
         detail[key]["base_percent4"] = percent(detail[key]["4"], detail[key]["total"])
         detail[key]["base_percent3"] = percent(detail[key]["3"], detail[key]["total"])
+        detail[key]["base_percent2"] = percent(detail[key]["2"], detail[key]["total"])
         detail[key]["total_percent5"] = percent(detail[key]["5"], detail[key]["totalForRank5"])
         detail[key]["total_percent4"] = percent(detail[key]["4"], detail[key]["totalForRank4"])
 
@@ -220,8 +256,10 @@ def render_html(uid, gachaLog):
     }
     </style>
     """
+    report_type_ids = list(gachaQueryTypeIds)
+    report_type_ids += [gacha_type for gacha_type in detail if gacha_type not in report_type_ids]
     html_body = ""
-    for gacha_type in gachaQueryTypeIds:
+    for gacha_type in report_type_ids:
         html_body += get_banner(gacha_type, detail)
     export_time = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime())
     html = html.format(html_head, export_time, uid, html_body)

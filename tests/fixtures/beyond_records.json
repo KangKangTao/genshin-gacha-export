@@ -1,0 +1,19 @@
+{
+  "1000": [
+    {"id": "1790000000000000104", "region": "cn_gf01", "uid": "100000001", "schedule_id": "61", "item_type": "装扮套装", "item_id": "265101", "item_name": "测试常驻五星套装", "rank_type": "5", "is_up": "0", "time": "2026-11-04 12:00:00", "op_gacha_type": "1000"},
+    {"id": "1790000000000000103", "region": "cn_gf01", "uid": "100000001", "schedule_id": "61", "item_type": "装扮套装", "item_id": "265102", "item_name": "测试常驻四星套装", "rank_type": "4", "is_up": "0", "time": "2026-11-03 12:00:00", "op_gacha_type": "1000"},
+    {"id": "1790000000000000102", "region": "cn_gf01", "uid": "100000001", "schedule_id": "61", "item_type": "装扮部件", "item_id": "260101", "item_name": "测试常驻三星部件", "rank_type": "3", "is_up": "0", "time": "2026-11-02 12:00:00", "op_gacha_type": "1000"},
+    {"id": "1790000000000000101", "region": "cn_gf01", "uid": "100000001", "schedule_id": "61", "item_type": "装扮形录", "item_id": "270101", "item_name": "测试常驻二星形录", "rank_type": "2", "is_up": "0", "time": "2026-11-01 12:00:00", "op_gacha_type": "1000"}
+  ],
+  "2000": [
+    {"id": "1790000000000000209", "region": "cn_gf01", "uid": "100000001", "schedule_id": "68", "item_type": "装扮套装", "item_id": "265201", "item_name": "测试女性传说套装", "rank_type": "5", "is_up": "1", "time": "2026-12-20 20:00:09", "op_gacha_type": "20021"},
+    {"id": "1790000000000000208", "region": "cn_gf01", "uid": "100000001", "schedule_id": "68", "item_type": "装扮套装", "item_id": "265202", "item_name": "测试男性传说套装", "rank_type": "5", "is_up": "1", "time": "2026-12-20 19:59:08", "op_gacha_type": "20011"},
+    {"id": "1790000000000000207", "region": "cn_gf01", "uid": "100000001", "schedule_id": "68", "item_type": "装扮套装", "item_id": "265203", "item_name": "测试女性卓越套装", "rank_type": "4", "is_up": "0", "time": "2026-12-19 18:00:07", "op_gacha_type": "20021"},
+    {"id": "1790000000000000206", "region": "cn_gf01", "uid": "100000001", "schedule_id": "68", "item_type": "装扮套装", "item_id": "265204", "item_name": "测试男性卓越套装", "rank_type": "4", "is_up": "0", "time": "2026-12-19 17:00:06", "op_gacha_type": "20011"},
+    {"id": "1790000000000000205", "region": "cn_gf01", "uid": "100000001", "schedule_id": "68", "item_type": "装扮部件", "item_id": "260201", "item_name": "测试女性优异部件", "rank_type": "3", "is_up": "0", "time": "2026-12-18 16:00:05", "op_gacha_type": "20021"},
+    {"id": "1790000000000000204", "region": "cn_gf01", "uid": "100000001", "schedule_id": "68", "item_type": "装扮部件", "item_id": "260202", "item_name": "测试女性另一子池部件", "rank_type": "3", "is_up": "0", "time": "2026-12-18 15:00:04", "op_gacha_type": "20022"},
+    {"id": "1790000000000000203", "region": "cn_gf01", "uid": "100000001", "schedule_id": "68", "item_type": "装扮部件", "item_id": "260203", "item_name": "测试男性优异部件", "rank_type": "3", "is_up": "0", "time": "2026-12-17 14:00:03", "op_gacha_type": "20011"},
+    {"id": "1790000000000000202", "region": "cn_gf01", "uid": "100000001", "schedule_id": "68", "item_type": "装扮部件", "item_id": "260204", "item_name": "测试男性另一子池部件", "rank_type": "3", "is_up": "0", "time": "2026-12-17 13:00:02", "op_gacha_type": "20012"},
+    {"id": "1790000000000000201", "region": "cn_gf01", "uid": "100000001", "schedule_id": "68", "item_type": "装扮部件", "item_id": "260205", "item_name": "测试女性最早部件", "rank_type": "3", "is_up": "0", "time": "2026-12-16 12:00:01", "op_gacha_type": "20021"}
+  ]
+}

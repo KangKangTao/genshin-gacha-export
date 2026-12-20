@@ -14,8 +14,13 @@ from config import Config, version
 from gacha_metadata import (
     WEB_CACHE_PATH,
     WEB_CACHE_PATH_GLOB,
+    beyond_query_type_ids,
     gacha_query_type_ids,
     gacha_query_type_dict,
+    get_beyond_channel,
+    get_beyond_report_type,
+    get_gacha_type_name,
+    standard_gacha_query_type_ids,
 )
 from utils import config_path, gen_path, logger, press_any_key_to_exit
 
@@ -57,23 +62,52 @@ def get_cloud_log_files():
     return [path for _, path in candidates]
 
 
+def fetch_gacha_data():
+    """获取传统祈愿与千星奇域颂愿，并把颂愿按实际子池分类。
+
+    单个类型请求失败只记录警告并保留已获取的页，不中断其余类型。
+    """
+    gacha_logs = {gacha_type_id: [] for gacha_type_id in gacha_query_type_ids}
+    for gacha_type_id in standard_gacha_query_type_ids:
+        try:
+            logs = get_gacha_logs(gacha_type_id)
+        except Exception:
+            logger.warning(f"获取 {get_gacha_type_name(gacha_type_id)} 失败，跳过该类型")
+            logger.debug(traceback.format_exc())
+            logs = []
+        gacha_logs[gacha_type_id] = logs or []
+
+    for channel in beyond_query_type_ids:
+        try:
+            logs = get_gacha_logs(channel)
+        except Exception:
+            logger.warning(f"获取 {get_gacha_type_name(channel)} 失败，跳过该类型")
+            logger.debug(traceback.format_exc())
+            logs = []
+        for log in logs or []:
+            report_type = get_beyond_report_type(log.get("op_gacha_type"), channel)
+            gacha_logs.setdefault(report_type, []).append(log)
+    return {"gachaLog": gacha_logs}
+
+
+def extract_uid(gacha_data):
+    for logs in gacha_data.get("gachaLog", {}).values():
+        for log in logs or []:
+            uid = log.get("uid")
+            if uid:
+                return str(uid)
+    return None
+
+
 def main():
     logger.info("开始获取抽卡记录")
 
-    gacha_data = {}
-    gacha_data["gachaLog"] = {}
-    for gacha_type_id in gacha_query_type_ids:
-        gachaLog = get_gacha_logs(gacha_type_id)
-        gacha_data["gachaLog"][gacha_type_id] = gachaLog
-
-    uid_flag = 1
-    for gachaType in gacha_data["gachaLog"]:
-        for log in gacha_data["gachaLog"][gachaType]:
-            if uid_flag and log["uid"]:
-                gacha_data["uid"] = log["uid"]
-                uid_flag = 0
-
-    uid = gacha_data["uid"]
+    gacha_data = fetch_gacha_data()
+    uid = extract_uid(gacha_data)
+    if not uid:
+        logger.error("没有从任何祈愿或颂愿记录中获取到 UID，无法保存导出文件")
+        return
+    gacha_data["uid"] = uid
     local_data_file_path = gen_path / f"gachaData-{uid}.json"
 
     if local_data_file_path.is_file():
@@ -83,7 +117,10 @@ def main():
     else:
         merge_data = gacha_data
 
-    merge_data["gachaType"] = gacha_query_type_dict
+    gacha_type_map = dict(gacha_query_type_dict)
+    for gacha_type in merge_data["gachaLog"]:
+        gacha_type_map.setdefault(gacha_type, get_gacha_type_name(gacha_type))
+    merge_data["gachaType"] = gacha_type_map
     logger.info("开始写入JSON")
     # 待合并数据 gachaData-{uid}.json
     with open(gen_path / f"gachaData-{uid}.json", "w", encoding="utf-8") as f:
@@ -140,22 +177,35 @@ def main():
 
 
 def merge_data_func(local_data, gacha_data):
-    for banner in gacha_query_type_dict:
-        if local_data["gachaLog"].get(banner) is None:
-            local_data["gachaLog"][banner] = []
-        if gacha_data["gachaLog"].get(banner) is None:
-            gacha_data["gachaLog"][banner] = []
-        banner_local = local_data["gachaLog"][banner]
-        banner_get = gacha_data["gachaLog"][banner]
+    local_logs = local_data.get("gachaLog")
+    if not isinstance(local_logs, dict):
+        local_logs = {}
+        local_data["gachaLog"] = local_logs
+    fetched_logs = gacha_data.get("gachaLog")
+    if not isinstance(fetched_logs, dict):
+        fetched_logs = {}
+        gacha_data["gachaLog"] = fetched_logs
+
+    # 旧版本保存的 JSON 没有颂愿键；新请求也可能没有某一性别。
+    # 两边都补齐空列表，并保留历史文件中已有、当前未出现的额外类型。
+    banners = list(gacha_query_type_ids)
+    banners += [banner for banner in list(local_logs) + list(fetched_logs) if banner not in banners]
+    for banner in banners:
+        if local_logs.get(banner) is None:
+            local_logs[banner] = []
+        if fetched_logs.get(banner) is None:
+            fetched_logs[banner] = []
+        banner_local = local_logs[banner]
+        banner_get = fetched_logs[banner]
 
         if banner_get == banner_local:
             pass
         else:
             flaglist = [1] * len(banner_get)
-            loc = [[i["time"], i["name"]] for i in banner_local]
+            loc = [[i.get("time"), i.get("name", i.get("item_name"))] for i in banner_local]
             for i in range(len(banner_get)):
                 gachaGet = banner_get[i]
-                get = [gachaGet["time"], gachaGet["name"]]
+                get = [gachaGet.get("time"), gachaGet.get("name", gachaGet.get("item_name"))]
                 if get in loc:
                     pass
                 else:
@@ -166,33 +216,108 @@ def merge_data_func(local_data, gacha_data):
                 if flaglist[i] == 0:
                     gachaGet = banner_get[i]
                     tempData.insert(0, gachaGet)
-            logger.info("合并 {} 追加了 {} 条记录".format(gacha_query_type_dict[banner], len(tempData)))
+            logger.info("合并 {} 追加了 {} 条记录".format(get_gacha_type_name(banner), len(tempData)))
             for i in tempData:
-                local_data["gachaLog"][banner].insert(0, i)
+                local_logs[banner].insert(0, i)
 
     return local_data
 
 
-def get_gacha_logs(gacha_type_id):
+def normalize_beyond_record(log, channel):
+    """把颂愿原始记录规范成内部祈愿记录，同时保留颂愿专有字段。"""
+    op_gacha_type = str(log.get("op_gacha_type") or log.get("gacha_type") or channel)
+    return {
+        "uid": str(log.get("uid") or ""),
+        # 现有导出逻辑用 gacha_type 识别物品所属卡池；颂愿的真实池号是 op_gacha_type。
+        "gacha_type": op_gacha_type,
+        "op_gacha_type": op_gacha_type,
+        "item_id": str(log.get("item_id") or ""),
+        "count": str(log.get("count") or "1"),
+        "time": str(log.get("time") or ""),
+        "name": log.get("item_name") or log.get("name") or "",
+        "lang": log.get("lang") or "zh-cn",
+        "item_type": str(log.get("item_type") or ""),
+        "rank_type": str(log.get("rank_type") or ""),
+        "id": str(log.get("id") or ""),
+        "schedule_id": str(log.get("schedule_id") or ""),
+        "region": str(log.get("region") or ""),
+        "is_up": str(log.get("is_up") or ""),
+    }
+
+
+def _get_page(gacha_type_id, endpoint, size, page, end_id):
+    """请求一页；正常返回 list，错误返回 None（调用方保留已取到的记录）。"""
+    display_name = get_gacha_type_name(gacha_type_id)
+    api = get_api(gacha_type_id, size, page, end_id, endpoint=endpoint)
+    try:
+        r = requests.get(api, timeout=20)
+    except Exception as e:
+        # 不直接记录异常文本：requests 的异常里可能带含 authkey 的完整 URL。
+        logger.warning(f"请求 {display_name} 第 {page} 页失败（{type(e).__name__}），停止获取该类型")
+        return None
+    try:
+        j = json.loads(r.content.decode())
+    except Exception as e:
+        logger.warning(f"解析 {display_name} 第 {page} 页响应失败（{type(e).__name__}），停止获取该类型")
+        return None
+    if not isinstance(j, dict):
+        logger.warning(f"获取 {display_name} 返回的响应不是对象，停止获取该类型")
+        return None
+
+    retcode = j.get("retcode", 0)
+    if retcode not in (0, "0", None):
+        logger.warning(f"获取 {display_name} 返回错误 retcode={retcode} message={j.get('message', '')}，停止获取该类型")
+        return None
+    data = j.get("data")
+    if not isinstance(data, dict):
+        logger.warning(f"获取 {display_name} 返回空 data，停止获取该类型")
+        return None
+    gacha = data.get("list")
+    if not isinstance(gacha, list):
+        logger.warning(f"获取 {display_name} 返回的 list 无效，停止获取该类型")
+        return None
+    return gacha
+
+
+def _fetch_gacha_logs(gacha_type_id, endpoint, normalize=None):
     size = "20"
     # api限制一页最大20
     gacha_list = []
     end_id = "0"
+    display_name = get_gacha_type_name(gacha_type_id)
     for page in range(1, 9999):
-        logger.info(f"正在获取 {gacha_query_type_dict[gacha_type_id]} 第 {page} 页")
-        api = get_api(gacha_type_id, size, page, end_id)
-        r = requests.get(api)
-        s = r.content.decode()
-        j = json.loads(s)
-        gacha = j["data"]["list"]
-        if not len(gacha):
+        logger.info(f"正在获取 {display_name} 第 {page} 页")
+        gacha = _get_page(gacha_type_id, endpoint, size, page, end_id)
+        if gacha is None or not len(gacha):
             break
-        for i in gacha:
-            gacha_list.append(i)
-        end_id = j["data"]["list"][-1]["id"]
-        sleep(0.5)
+        for item in gacha:
+            gacha_list.append(normalize(item) if normalize else item)
+        next_end_id = str(gacha[-1].get("id") or "") if isinstance(gacha[-1], dict) else ""
+        if not next_end_id or next_end_id == end_id:
+            logger.warning(f"{display_name} 返回的分页游标没有变化，停止获取该类型以避免重复请求")
+            break
+        end_id = next_end_id
+        # 颂愿接口对请求频率更敏感，放慢到约 1 秒/页，避免请求过快时提前返回空列表。
+        sleep(1.0 if endpoint == "getBeyondGachaLog" else 0.5)
 
     return gacha_list
+
+
+def get_gacha_logs(gacha_type_id):
+    gacha_type_id = str(gacha_type_id)
+    channel = get_beyond_channel(gacha_type_id)
+    if channel:
+        # 颂愿接口只接受聚合频道 1000/2000；按响应中的 op_gacha_type 分类。
+        logs = _fetch_gacha_logs(
+            channel,
+            "getBeyondGachaLog",
+            normalize=lambda log: normalize_beyond_record(log, channel),
+        )
+        if gacha_type_id in beyond_query_type_ids:
+            return logs
+        wanted = get_beyond_report_type(gacha_type_id, gacha_type_id)
+        return [log for log in logs if get_beyond_report_type(log.get("op_gacha_type"), channel) == wanted]
+    return _fetch_gacha_logs(gacha_type_id, "getGachaLog")
 
 
 def to_api(url):
@@ -222,7 +347,7 @@ def url_query_dict(url):
     return dict(querys)
 
 
-def get_api(gachaType, size, page, end_id=""):
+def get_api(gachaType, size, page, end_id="", endpoint="getGachaLog"):
     param_dict = url_query_dict(url)
     param_dict["size"] = size
     param_dict["gacha_type"] = gachaType
@@ -231,6 +356,14 @@ def get_api(gachaType, size, page, end_id=""):
     param_dict["end_id"] = end_id
     param = parse.urlencode(param_dict)
     path = str(url).split("?")[0]
+    if endpoint == "getBeyondGachaLog":
+        # 颂愿有独立接口；国际服域名也与传统祈愿不同。
+        if "hoyoverse" in path or "hk4e-api-os" in path:
+            path = "https://public-operation-hk4e-sg.hoyoverse.com/gacha_info/api/getBeyondGachaLog"
+        else:
+            path = "https://public-operation-hk4e.mihoyo.com/gacha_info/api/getBeyondGachaLog"
+    elif endpoint != "getGachaLog":
+        path = path.rsplit("/", 1)[0] + "/" + endpoint
     api = path + "?" + param
     return api
 
