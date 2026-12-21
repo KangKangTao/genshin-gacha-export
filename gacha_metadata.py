@@ -97,5 +97,10 @@ def get_beyond_report_type(op_gacha_type, channel="2000"):
     return op_gacha_type
 
 
+def get_top_rarity(gacha_type):
+    """常驻颂愿只产出 2~4 星，以 4 星作为最高星级；其他祈愿仍以 5 星为最高。"""
+    return "4" if str(gacha_type) == "1000" else "5"
+
+
 WEB_CACHE_PATH = "webCaches/Cache/Cache_Data/data_2"
 WEB_CACHE_PATH_GLOB = "webCaches/*/Cache/Cache_Data/data_2"

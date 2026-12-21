@@ -188,6 +188,9 @@ class MetadataTests(unittest.TestCase):
         self.assertEqual(gacha_metadata.get_beyond_report_type("20011"), "20011")
         self.assertEqual(gacha_metadata.get_beyond_report_type("20012"), "20011")
         self.assertEqual(gacha_metadata.get_beyond_report_type("2000"), "2000")
+        self.assertEqual(gacha_metadata.get_top_rarity("1000"), "4")
+        self.assertEqual(gacha_metadata.get_top_rarity("20021"), "5")
+        self.assertEqual(gacha_metadata.get_top_rarity("301"), "5")
 
 
 class ApiTests(unittest.TestCase):
@@ -533,18 +536,25 @@ class ExportTests(unittest.TestCase):
         # Total cell immediately follows the total label.
         self.assertRegex(female_section, r"<td>总计</td>\s*<td[^>]*>5</td>")
         permanent_title = html.index("<h2>常驻颂愿<a")
-        permanent_section = html[permanent_title:permanent_title + 4200]
+        permanent_section = html[permanent_title:permanent_title + 4200].split('<div class="col-md-12 col-lg-6 col-xl-6"', 1)[0]
         self.assertRegex(permanent_section, r"<td>2星</td>\s*<td[^>]*>1</td>")
         self.assertRegex(permanent_section, r"<td>总计</td>\s*<td[^>]*>4</td>")
         self.assertIn("装扮套装x2", permanent_section)
         self.assertIn("装扮形录x1", permanent_section)
-        # 常驻颂愿只有 2~4 星；没有 5 星时仍显示两个字段，而不是因除零保护整块消失。
-        self.assertIn("5星平均出货次数: 暂无（无5星记录）", permanent_section)
-        self.assertIn("5星历史记录: 暂无", permanent_section)
-        self.assertNotIn("5星平均出货次数: 0", permanent_section)
-        self.assertEqual(html.count("5星平均出货次数:"), len(gacha_metadata.gacha_query_type_ids))
-        self.assertEqual(html.count("5星历史记录:"), len(gacha_metadata.gacha_query_type_ids))
-        self.assertEqual(html.count("5星平均出货次数: 暂无（无5星记录）"), 3)  # 100、200、常驻颂愿在 fixture 中均无 5 星
+        # 常驻颂愿按 2/3/4 星展示，4 星承担其他池 5 星的位置。
+        self.assertNotIn("<td>5星</td>", permanent_section)
+        self.assertRegex(permanent_section, r"<td>4星</td>\s*<td[^>]*>2</td>")
+        self.assertRegex(permanent_section, r"<td>3星</td>\s*<td[^>]*>1</td>")
+        self.assertNotIn("5星平均出货次数:", permanent_section)
+        self.assertIn("4星平均出货次数: 2.0", permanent_section)
+        # 旧→新顺序：乙@3（第1~3抽），甲@1（紧接着下一抽）。
+        self.assertIn("测试常驻四星套装·乙@3", permanent_section)
+        self.assertIn("测试常驻四星套装·甲@1", permanent_section)
+        self.assertEqual(html.count("4星平均出货次数:"), 1)
+        self.assertEqual(html.count("4星历史记录:"), 1)
+        self.assertEqual(html.count("5星平均出货次数:"), len(gacha_metadata.gacha_query_type_ids) - 1)
+        self.assertEqual(html.count("5星历史记录:"), len(gacha_metadata.gacha_query_type_ids) - 1)
+        self.assertEqual(html.count("5星平均出货次数: 暂无（无5星记录）"), 2)  # 仅 100、200 在 fixture 中无 5 星
 
     def test_html_female_only_has_empty_male_card_and_missing_keys_are_filled(self):
         female_only = make_logs(beyond=raw_beyond_with(event_filter=FEMALE_OPS, include_permanent=False))
@@ -557,8 +567,14 @@ class ExportTests(unittest.TestCase):
         self.assertIn("5星平均出货次数: 暂无（无5星记录）", male_section)
         self.assertIn("5星历史记录: 暂无", male_section)
         self.assertIn("<h2>常驻颂愿<a", html)
-        self.assertEqual(html.count("5星平均出货次数:"), len(gacha_metadata.gacha_query_type_ids))
-        self.assertEqual(html.count("5星历史记录:"), len(gacha_metadata.gacha_query_type_ids))
+        permanent_title = html.index("<h2>常驻颂愿<a")
+        permanent_section = html[permanent_title:permanent_title + 4200].split('<div class="col-md-12 col-lg-6 col-xl-6"', 1)[0]
+        self.assertNotIn("<td>5星</td>", permanent_section)
+        self.assertIn("<td>2星</td>", permanent_section)  # 即使为空，常驻颂愿也固定展示 2/3/4 星三行
+        self.assertIn("4星平均出货次数: 暂无（无4星记录）", permanent_section)
+        self.assertIn("4星历史记录: 暂无", permanent_section)
+        self.assertEqual(html.count("5星平均出货次数:"), len(gacha_metadata.gacha_query_type_ids) - 1)
+        self.assertEqual(html.count("5星历史记录:"), len(gacha_metadata.gacha_query_type_ids) - 1)
         # Even callers that omit the new keys still get their (empty) cards.
         html = self._render({key: copy.deepcopy(STANDARD[key]) for key in STANDARD})
         for title in ("奇偶·女性装扮活动颂愿", "奇偶·男性装扮活动颂愿", "常驻颂愿"):

@@ -11,35 +11,56 @@ gachaQueryTypeDict = gacha_metadata.gacha_query_type_dict
 
 
 def get_banner(gacha_type, detail):
-    r5info = ""
-    if detail[gacha_type]["5"] > 0:
-        r5history = ""
-        for rank5 in detail[gacha_type]["rank5logs"]:
-            r5history += f"""<span style="margin-right: .5rem;">{rank5}</span>"""
-        r5info = f"""
-        <span>5星平均出货次数: { round(detail[gacha_type]["totalForRank5"] / detail[gacha_type]["5"], 2) }</span><br>
-        <span>5星历史记录: </span>
-        {r5history}"""
+    info = detail[gacha_type]
+    top_rarity = gacha_metadata.get_top_rarity(gacha_type)
+    if top_rarity == "4":
+        # 常驻颂愿的星级是 2/3/4，4 星承担其他池 5 星的位置。
+        top_count = info["4"]
+        top_total = info["totalForRank4"]
+        top_logs = info["rank4logs"]
     else:
-        # 常驻颂愿只有 2~4 星；其他尚无 5 星的卡池也应明确显示“暂无”，而不是整块隐藏。
-        r5info = """
-        <span>5星平均出货次数: 暂无（无5星记录）</span><br>
-        <span>5星历史记录: 暂无</span>"""
+        top_count = info["5"]
+        top_total = info["totalForRank5"]
+        top_logs = info["rank5logs"]
+
+    if top_count > 0:
+        top_history = ""
+        for record in top_logs:
+            top_history += f"""<span style="margin-right: .5rem;">{record}</span>"""
+        r5info = f"""
+        <span>{top_rarity}星平均出货次数: { round(top_total / top_count, 2) }</span><br>
+        <span>{top_rarity}星历史记录: </span>
+        {top_history}"""
+    else:
+        r5info = f"""
+        <span>{top_rarity}星平均出货次数: 暂无（无{top_rarity}星记录）</span><br>
+        <span>{top_rarity}星历史记录: 暂无</span>"""
+
+    five_row = ""
+    if top_rarity == "5":
+        five_row = f"""
+            <tr>
+              <td>5星</td>
+              <td style="cursor:help" title="{info["items5str"]}">{info["5"]}</td>
+              <td>{info["base_percent5"]}</td>
+              <td>{info["total_percent5"]}</td>
+              <td>{info["pity5"]}</td>
+            </tr>"""
 
     r2row = ""
-    if detail[gacha_type].get("2", 0) > 0:
+    if info.get("2", 0) > 0 or top_rarity == "4":
         r2row = f"""
             <tr>
               <td>2星</td>
-              <td style="cursor:help" title="{detail[gacha_type]["items2str"]}">{detail[gacha_type]["2"]}</td>
-              <td>{detail[gacha_type]["base_percent2"]}</td>
+              <td style="cursor:help" title="{info["items2str"]}">{info["2"]}</td>
+              <td>{info["base_percent2"]}</td>
               <td>&nbsp;</td>
               <td>&nbsp;</td>
             </tr>"""
 
     return f"""
     <div class="col-md-12 col-lg-6 col-xl-6" style="border: 0 2rem;">
-      <h2>{gacha_metadata.get_gacha_type_name(gacha_type)}<a style="font-size:10px">{detail[gacha_type]["start_time"]}</a></h2>
+      <h2>{gacha_metadata.get_gacha_type_name(gacha_type)}<a style="font-size:10px">{info["start_time"]}</a></h2>
       <div class="table-responsive">
         <table style="display: inline-table; min-width: max-content;">
           <thead>
@@ -51,31 +72,24 @@ def get_banner(gacha_type, detail):
               <th>距上次</th>
             </tr>
           </thead>
-          <tbody>
-            <tr>
-              <td>5星</td>
-              <td style="cursor:help" title="{detail[gacha_type]["items5str"]}">{detail[gacha_type]["5"]}</td>
-              <td>{detail[gacha_type]["base_percent5"]}</td>
-              <td>{detail[gacha_type]["total_percent5"]}</td>
-              <td>{detail[gacha_type]["pity5"]}</td>
-            </tr>
+          <tbody>{five_row}
             <tr>
               <td>4星</td>
-              <td style="cursor:help" title="{detail[gacha_type]["items4str"]}">{detail[gacha_type]["4"]}</td>
-              <td>{detail[gacha_type]["base_percent4"]}</td>
-              <td>{detail[gacha_type]["total_percent4"]}</td>
-              <td>{detail[gacha_type]["pity4"]}</td>
+              <td style="cursor:help" title="{info["items4str"]}">{info["4"]}</td>
+              <td>{info["base_percent4"]}</td>
+              <td>{info["total_percent4"]}</td>
+              <td>{info["pity4"]}</td>
             </tr>
             <tr>
               <td>3星</td>
-              <td style="cursor:help" title="{detail[gacha_type]["items3str"]}">{detail[gacha_type]["3"]}</td>
-              <td>{detail[gacha_type]["base_percent3"]}</td>
+              <td style="cursor:help" title="{info["items3str"]}">{info["3"]}</td>
+              <td>{info["base_percent3"]}</td>
               <td>&nbsp;</td>
               <td>&nbsp;</td>
             </tr>{r2row}
             <tr>
               <td>总计</td>
-              <td style="cursor:help" title="{detail[gacha_type]["itemsstr"]}">{detail[gacha_type]["total"]}</td>
+              <td style="cursor:help" title="{info["itemsstr"]}">{info["total"]}</td>
               <td>&nbsp;</td>
               <td>&nbsp;</td>
               <td>&nbsp;</td>
@@ -123,6 +137,7 @@ def render_html(uid, gachaLog):
             "items3str": "",
             "items2str": "",
             "rank5logs": [],
+            "rank4logs": [],
             "start_time": "",
             "base_percent5": "",
             "base_percent4": "",
@@ -133,12 +148,13 @@ def render_html(uid, gachaLog):
         }
         count = 0
         pity = 0
+        top_rarity = gacha_metadata.get_top_rarity(key)
         for log in gachaDictList:
             count += 1
             pity += 1
             log["count"] = count
             log["pity"] = pity
-            if log["rank_type"] == "5":
+            if log["rank_type"] == top_rarity:
                 pity = 0
         for log in gachaDictList:
             if detail[key]["start_time"] == "":
@@ -151,6 +167,8 @@ def render_html(uid, gachaLog):
                 detail[key]["rank5logs"].append(name + "@" + str(pity))
             if rank_type == "4":
                 detail[key]["items4"][name] = 0
+                if top_rarity == "4":
+                    detail[key]["rank4logs"].append(name + "@" + str(pity))
             if rank_type == "3":
                 detail[key]["items3"][name] = 0
             if rank_type == "2":
