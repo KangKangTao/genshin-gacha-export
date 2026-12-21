@@ -538,6 +538,13 @@ class ExportTests(unittest.TestCase):
         self.assertRegex(permanent_section, r"<td>总计</td>\s*<td[^>]*>4</td>")
         self.assertIn("装扮套装x2", permanent_section)
         self.assertIn("装扮形录x1", permanent_section)
+        # 常驻颂愿只有 2~4 星；没有 5 星时仍显示两个字段，而不是因除零保护整块消失。
+        self.assertIn("5星平均出货次数: 暂无（无5星记录）", permanent_section)
+        self.assertIn("5星历史记录: 暂无", permanent_section)
+        self.assertNotIn("5星平均出货次数: 0", permanent_section)
+        self.assertEqual(html.count("5星平均出货次数:"), len(gacha_metadata.gacha_query_type_ids))
+        self.assertEqual(html.count("5星历史记录:"), len(gacha_metadata.gacha_query_type_ids))
+        self.assertEqual(html.count("5星平均出货次数: 暂无（无5星记录）"), 3)  # 100、200、常驻颂愿在 fixture 中均无 5 星
 
     def test_html_female_only_has_empty_male_card_and_missing_keys_are_filled(self):
         female_only = make_logs(beyond=raw_beyond_with(event_filter=FEMALE_OPS, include_permanent=False))
@@ -547,7 +554,11 @@ class ExportTests(unittest.TestCase):
         male_section = html[male_title:male_title + 3200]
         self.assertRegex(male_section, r"<td>总计</td>\s*<td[^>]*>0</td>")
         self.assertNotIn("<td>2星</td>", male_section)
+        self.assertIn("5星平均出货次数: 暂无（无5星记录）", male_section)
+        self.assertIn("5星历史记录: 暂无", male_section)
         self.assertIn("<h2>常驻颂愿<a", html)
+        self.assertEqual(html.count("5星平均出货次数:"), len(gacha_metadata.gacha_query_type_ids))
+        self.assertEqual(html.count("5星历史记录:"), len(gacha_metadata.gacha_query_type_ids))
         # Even callers that omit the new keys still get their (empty) cards.
         html = self._render({key: copy.deepcopy(STANDARD[key]) for key in STANDARD})
         for title in ("奇偶·女性装扮活动颂愿", "奇偶·男性装扮活动颂愿", "常驻颂愿"):

@@ -20,6 +20,11 @@ def get_banner(gacha_type, detail):
         <span>5星平均出货次数: { round(detail[gacha_type]["totalForRank5"] / detail[gacha_type]["5"], 2) }</span><br>
         <span>5星历史记录: </span>
         {r5history}"""
+    else:
+        # 常驻颂愿只有 2~4 星；其他尚无 5 星的卡池也应明确显示“暂无”，而不是整块隐藏。
+        r5info = """
+        <span>5星平均出货次数: 暂无（无5星记录）</span><br>
+        <span>5星历史记录: 暂无</span>"""
 
     r2row = ""
     if detail[gacha_type].get("2", 0) > 0:
